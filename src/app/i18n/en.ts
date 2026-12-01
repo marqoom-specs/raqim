@@ -132,6 +132,7 @@ export const en = {
     surah_guessed: 'Check the surah',
     extension_differs: (format: string) => `The file is ${format}, not what its extension says`,
     lossy_source: 'The source is already compressed',
+    no_length_header: 'No length header: players misjudge its length. Writing the tags adds one',
     variable_bitrate: 'Variable bitrate: named by its average',
     already_named: 'Already named',
     copied_as_is: (kbps: number) => `Already ${kbps} kbps: copied as it is`,

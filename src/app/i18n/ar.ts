@@ -150,6 +150,7 @@ export const ar: Messages = {
     surah_guessed: 'تحقّق من السورة',
     extension_differs: (format) => `الملف ${format}، بخلاف امتداده`,
     lossy_source: 'المصدر مضغوط أصلًا',
+    no_length_header: 'بلا ترويسة طول: تخطئ المشغّلات في مدته. كتابة الوسوم تضيفها',
     variable_bitrate: 'معدل بت متغيّر: سُمّي بمتوسطه',
     already_named: 'مسمًّى من قبل',
     copied_as_is: (kbps) => `معدله ${kbps} kbps أصلًا: يُنسخ كما هو`,

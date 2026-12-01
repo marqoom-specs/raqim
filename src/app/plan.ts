@@ -31,6 +31,7 @@ export type Note =
   | { kind: 'surah_guessed' }
   | { kind: 'extension_differs'; format: AudioFormat }
   | { kind: 'lossy_source' }
+  | { kind: 'no_length_header' }
   // These only inform.
   | { kind: 'variable_bitrate' }
   | { kind: 'already_named' }
@@ -48,6 +49,7 @@ export const NOTE_LEVEL: Record<Note['kind'], NoteLevel> = {
   surah_guessed: 'warning',
   extension_differs: 'warning',
   lossy_source: 'warning',
+  no_length_header: 'warning',
   variable_bitrate: 'info',
   already_named: 'info',
   copied_as_is: 'info',
@@ -100,6 +102,10 @@ function countSurahs(items: readonly Item[]): Map<SurahNumber, number> {
   return counts;
 }
 
+/** An MP3 at a constant bitrate that does not say how many frames it holds: writing its tags gives it the header. */
+const lengthHeaderNote = (facts: AudioFacts): Note[] =>
+  facts.format === 'mp3' && facts.constantBitrate && facts.lengthHeader === false ? [{ kind: 'no_length_header' }] : [];
+
 const finish = (item: Item, newName: string | null, notes: Note[]): Row => {
   const blocked = notes.some((note) => NOTE_LEVEL[note.kind] === 'error');
   return { item, newName: blocked ? null : newName, notes, blocked };
@@ -114,6 +120,7 @@ export function planNames(items: readonly Item[], recitation: Recitation, form: 
     const { facts } = item;
     if (facts.bitrateKbps === null) notes.push({ kind: 'bitrate_unmeasured' });
     if (facts.format === 'mp3' && facts.constantBitrate === false) notes.push({ kind: 'variable_bitrate' });
+    notes.push(...lengthHeaderNote(facts));
     const named = formatFromName(item.name);
     if (facts.format !== 'other' && named !== 'other' && named !== facts.format) {
       notes.push({ kind: 'extension_differs', format: facts.format });
@@ -165,7 +172,7 @@ export function planCopies(
       } else if (source !== null && source < target.kbps) {
         notes.push({ kind: 'source_below_copy', sourceKbps: source });
       } else if (facts.format === 'mp3' && facts.constantBitrate && source === target.kbps) {
-        notes.push({ kind: 'copied_as_is', kbps: target.kbps });
+        notes.push({ kind: 'copied_as_is', kbps: target.kbps }, ...lengthHeaderNote(facts));
       } else if (facts.format !== 'mp3') {
         notes.push({ kind: 'lossy_source' });
       }
