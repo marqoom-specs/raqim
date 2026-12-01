@@ -1,8 +1,7 @@
 /// <reference lib="webworker" />
 // Runs one job at a time, off the page, so the page stays responsive while a surah is encoded.
 import type { ByteSource, Bytes } from '../audio/bytes';
-import { buildId3, readOldTag } from '../audio/id3';
-import { ID3V1_SIZE, id3v2Size, isId3v1 } from '../audio/mp3-format';
+import { retaggedParts } from '../audio/id3';
 import { Sha256, sha256OfSource } from '../audio/sha256';
 import { crc32 } from '../files/crc32';
 import { decodedSource, encode, keptFramesOf, openSource, sourceKindOf } from './convert';
@@ -95,12 +94,8 @@ function run(job: Job, progress: (share: number) => void): JobResult {
     case 'retag': {
       const source = fileSource(job.file);
       const before = identify(job.file, (share) => progress(share / 2));
-      const tagSize = Math.min(id3v2Size(source.read(0, 10)), job.file.size);
-      const kept = tagSize ? readOldTag(source.read(0, tagSize)).kept : [];
-      const tail = job.file.size >= ID3V1_SIZE ? source.read(job.file.size - ID3V1_SIZE, 3) : new Uint8Array(0);
-      const end = isId3v1(tail) ? job.file.size - ID3V1_SIZE : job.file.size;
-      // The new file is the new tag, then the old file's sound, untouched.
-      const blob = new Blob([buildId3(job.tags, kept), job.file.slice(Math.min(tagSize, end), end)], { type: 'audio/mpeg' });
+      // The new file is the new tag, then the old file's sound, untouched (with a length header when it had none).
+      const blob = new Blob(retaggedParts(source, job.file, job.tags), { type: 'audio/mpeg' });
       const after = identify(blob, (share) => progress(0.5 + share / 2));
       return { kind: 'retag', written: { blob, ...after }, sourceSha256: before.sha256 };
     }

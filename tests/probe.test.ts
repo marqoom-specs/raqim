@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { bytesSource } from '../src/audio/bytes';
+import { type Bytes, bytesSource, concat } from '../src/audio/bytes';
 import { retagMp3 } from '../src/audio/id3';
+import { id3v2Size } from '../src/audio/mp3-format';
 import { probeAudio } from '../src/audio/probe';
 import { sha256OfBlob } from '../src/audio/sha256';
 import { encode, openSource } from '../src/convert/convert';
@@ -11,6 +12,16 @@ import { decode, ffmpeg, hasFfmpeg, makeSound, makeWav, modules, probe, surah, w
 const sound = makeSound(44100, 20, 2);
 const wav = makeWav(sound, 44100, 16);
 const wavPath = writeOut('probe-source.wav', [wav]);
+
+/**
+ * Frames of silence at 128 kbps and 44.1 kHz, none with the padding byte, as Sound Forge writes them: each is 417
+ * bytes where the bitrate asks 417.96, so the size says 0.23% less sound than there is.
+ */
+function unpaddedMp3(frames: number): Bytes {
+  const frame = new Uint8Array(417);
+  frame.set([0xff, 0xfb, 0x90, 0x00]);
+  return concat(Array.from({ length: frames }, () => frame));
+}
 
 const made = (name: string, args: string[]) => {
   const path = writeOut(name, []);
@@ -61,6 +72,12 @@ describe.skipIf(!hasFfmpeg)('measuring a file', () => {
     // With nothing recorded, the length includes the silence the encoder added.
     expect(facts.durationMs).toBeGreaterThanOrEqual(20000);
     expect(facts.durationMs).toBeLessThan(20080);
+  });
+
+  it('an MP3 whose frames all lack the padding byte: counted by the bytes a frame takes, not by its bitrate', async () => {
+    const facts = await probeAudio(new Blob([unpaddedMp3(1000)]), 'x.mp3');
+    // 1000 frames of 1152 samples: 26.122 s. By size and bitrate it would be 26.0625 s.
+    expect(facts).toMatchObject({ bitrateKbps: 128, constantBitrate: true, lengthHeader: false, durationMs: 26122 });
   });
 
   it('an MP3 at a variable bitrate: the average, as ffprobe gives it', async () => {
@@ -182,5 +199,40 @@ describe.skipIf(!hasFfmpeg)('writing tags on an MP3 that exists', () => {
     const text = Buffer.from(bytes).toString('latin1');
     expect(text.indexOf('GEOB')).toBeGreaterThan(0);
     expect([...bytes.slice(text.indexOf('GEOB') + 10, text.indexOf('GEOB') + 16)]).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+  it('gives a sound with no length header one, and leaves every sample where it was', async () => {
+    const { path, blob } = made('retag-bare.mp3', ['-c:a', 'libmp3lame', '-b:a', '128k', '-write_xing', '0']);
+    expect(await probeAudio(blob, 'x.mp3')).toMatchObject({ lengthHeader: false });
+    const tagged = await retagMp3(blob, tags);
+    const taggedPath = writeOut('retagged-bare.mp3', [new Uint8Array(await tagged.arrayBuffer())]);
+
+    const facts = await probeAudio(tagged, 'x.mp3');
+    expect(facts).toMatchObject({ bitrateKbps: 128, constantBitrate: true, lengthHeader: true });
+    // The header has no LAME fields, so a player skips nothing: the same samples, from the same first one.
+    const before = decode(path);
+    const after = decode(taggedPath);
+    expect(after.length).toBe(before.length);
+    expect(after).toEqual(before);
+    // The length the header gives is the length played.
+    expect(Math.abs(Number(probe(taggedPath).format.duration) * 44100 - before.length)).toBeLessThan(2);
+    expect(Math.abs((facts.durationMs ?? 0) - (before.length / 44100) * 1000)).toBeLessThan(1);
+    // Tagging again adds no second header.
+    expect(await sha256OfBlob(await retagMp3(tagged, tags))).toBe(await sha256OfBlob(tagged));
+  });
+
+  it('gives the frames Sound Forge writes their true length', async () => {
+    const source = new Blob([unpaddedMp3(1000)]);
+    const tagged = await retagMp3(source, tags);
+    const taggedPath = writeOut('retagged-unpadded.mp3', [new Uint8Array(await tagged.arrayBuffer())]);
+    expect(await probeAudio(tagged, 'x.mp3')).toMatchObject({ lengthHeader: true, durationMs: 26122 });
+    expect(Number(probe(taggedPath).format.duration)).toBeCloseTo(26.122, 3);
+  });
+
+  it('leaves a sound at a variable bitrate with no header as it is', async () => {
+    const { blob } = made('retag-vbr-bare.mp3', ['-c:a', 'libmp3lame', '-q:a', '5', '-write_xing', '0', '-id3v2_version', '0']);
+    const tagged = await retagMp3(blob, tags);
+    const bytes = new Uint8Array(await tagged.arrayBuffer());
+    const size = id3v2Size(bytes);
+    expect(tagged.size - size).toBe(blob.size);
   });
 });

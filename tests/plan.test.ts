@@ -20,12 +20,13 @@ const mp3 = (kbps: number | null, constant = true): AudioFacts => ({
   sizeBytes: 1,
   bitrateKbps: kbps,
   constantBitrate: constant,
+  lengthHeader: true,
   durationMs: 1000,
   sampleRateHz: 44100,
   channels: 2,
   lossless: false,
 });
-const wav: AudioFacts = { ...mp3(1411), format: 'wav', constantBitrate: null, lossless: true };
+const wav: AudioFacts = { ...mp3(1411), format: 'wav', constantBitrate: null, lengthHeader: null, lossless: true };
 
 let next = 0;
 const item = (name: string, number: number | null, facts: AudioFacts, source: Item['surahSource'] = 'number'): Item => ({

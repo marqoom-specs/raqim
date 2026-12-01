@@ -2,9 +2,11 @@
 //
 // Every text is written as UTF-16 with a byte order mark, the form that old
 // and new players alike read Arabic from. Markers an audio editor left in the
-// file (GEOB frames, as Sound Forge writes) are kept.
+// file (GEOB frames, as Sound Forge writes) are kept, and so is every frame of
+// sound. A file at a constant bitrate with no length header is given one.
 import type { FileTags } from '../standard/tags';
-import { ascii, type Bytes, concat, latin1, readSynchsafe, readUint32be, synchsafe, uint32be } from './bytes';
+import { ascii, type ByteSource, type Bytes, bytesSource, concat, latin1, readSynchsafe, readUint32be, synchsafe, uint32be } from './bytes';
+import { missingLengthHeader } from './length-header';
 import { ID3V1_SIZE, id3v2Size, isId3v1 } from './mp3-format';
 
 const UTF16 = 1;
@@ -92,26 +94,25 @@ export function readOldTag(tag: Uint8Array): OldTag {
   return { size, kept };
 }
 
-/** The old tag of an MP3 blob, read from the blob itself. */
-export async function readOldTagOf(file: Blob): Promise<OldTag> {
-  const size = id3v2Size(new Uint8Array(await file.slice(0, 10).arrayBuffer()));
-  if (!size) return { size: 0, kept: [] };
-  return readOldTag(new Uint8Array(await file.slice(0, size).arrayBuffer()));
-}
-
-/** Where the sound of an MP3 blob ends: before an ID3v1 tag, when it has one. */
-export async function soundEndOf(file: Blob): Promise<number> {
-  if (file.size < ID3V1_SIZE) return file.size;
-  const tail = new Uint8Array(await file.slice(file.size - ID3V1_SIZE, file.size - ID3V1_SIZE + 3).arrayBuffer());
-  return isId3v1(tail) ? file.size - ID3V1_SIZE : file.size;
-}
-
 /**
- * The same sound with new tags. Nothing of the sound is read or changed: the
- * new file is the new tag followed by the old file's sound.
+ * The parts of the same file with new tags: the new tag, then the old file's
+ * sound, every frame of it as it was. A sound at a constant bitrate that does
+ * not say how many frames it holds gets the header that says so, before its
+ * first frame (see `length-header.ts`). `source` reads `file`.
  */
+export function retaggedParts(source: ByteSource, file: Blob, tags: FileTags): BlobPart[] {
+  const tagSize = Math.min(id3v2Size(source.read(0, 10)), file.size);
+  const kept = tagSize ? readOldTag(source.read(0, tagSize)).kept : [];
+  const tail = file.size >= ID3V1_SIZE ? source.read(file.size - ID3V1_SIZE, 3) : new Uint8Array(0);
+  const end = isId3v1(tail) ? file.size - ID3V1_SIZE : file.size;
+  const start = Math.min(tagSize, end);
+  const header = missingLengthHeader(source, start, end);
+  const sound = header ? [file.slice(start, header.at), header.frame, file.slice(header.at, end)] : [file.slice(start, end)];
+  return [buildId3(tags, kept), ...sound];
+}
+
+/** The same file with new tags, read whole: for a test, or a page with no worker. */
 export async function retagMp3(file: Blob, tags: FileTags): Promise<Blob> {
-  const old = await readOldTagOf(file);
-  const end = await soundEndOf(file);
-  return new Blob([buildId3(tags, old.kept), file.slice(Math.min(old.size, end), end)], { type: 'audio/mpeg' });
+  const source = bytesSource(new Uint8Array(await file.arrayBuffer()));
+  return new Blob(retaggedParts(source, file, tags), { type: 'audio/mpeg' });
 }
