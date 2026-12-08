@@ -24,12 +24,12 @@ export function findMp3Frame(bytes: Uint8Array, from = 0): { at: number; frame: 
 
 const PIECE = 4 * 1024 * 1024;
 
-/** Every frame from `start` to `end`, counted: how many there are and the bitrates they have. */
+/** Every whole frame from `start` to `end`, counted: how many there are and the bitrates they have. */
 export function walkMp3Frames(source: ByteSource, start: number, end: number): { frames: number; bitrates: Set<number> } {
   const bitrates = new Set<number>();
   let frames = 0;
   let at = start;
-  while (at + 4 <= end) {
+  walk: while (at + 4 <= end) {
     const piece = source.read(at, Math.min(PIECE, end - at));
     let offset = 0;
     while (offset + 4 <= piece.length) {
@@ -38,7 +38,9 @@ export function walkMp3Frames(source: ByteSource, start: number, end: number): {
         offset++;
         continue;
       }
-      if (offset + next.bytes > piece.length && at + offset + next.bytes <= end) break;
+      // A frame the end of the file cuts short is not sound: a player drops it.
+      if (at + offset + next.bytes > end) break walk;
+      if (offset + next.bytes > piece.length) break;
       frames++;
       bitrates.add(next.bitrateKbps);
       offset += next.bytes;

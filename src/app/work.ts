@@ -1,6 +1,6 @@
 // Doing the work a plan describes: renaming and tagging files where they are,
 // or making copies. The page calls these and shows what they report.
-import type { AudioFormat } from '../audio/probe';
+import { type AudioFormat, probeAudio } from '../audio/probe';
 import { sha256OfBlob } from '../audio/sha256';
 import { codecsFor, sourceKindOf, type Target } from '../convert/convert';
 import type { JobResult } from '../convert/jobs';
@@ -169,7 +169,12 @@ export async function renameInFolder(
         }
 
         const file = await handle.getFile();
-        const updated: Item = { ...item, name: newName, handle, file, facts: { ...item.facts, sizeBytes: file.size } };
+        // Writing the tags may have given the file a length header: it is measured again, so the list says what it holds now.
+        const headerless = item.facts.constantBitrate === true && item.facts.lengthHeader === false;
+        const measured = tagged && headerless ? await probeAudio(file, newName).catch(() => null) : null;
+        // What could not be measured comes back as null facts: the earlier ones are kept then.
+        const facts = measured?.format === 'mp3' && measured.durationMs !== null ? measured : { ...item.facts, sizeBytes: file.size };
+        const updated: Item = { ...item, name: newName, handle, file, facts };
         context.onResult(item.id, {
           outcome: { kind: rename && tagged ? 'renamed_and_tagged' : rename ? 'renamed' : tagged ? 'tagged' : 'unchanged' },
           output: { ...describe(updated, newName, item.surah, file), sha256, madeFrom },

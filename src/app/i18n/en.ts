@@ -132,11 +132,17 @@ export const en = {
     surah_guessed: 'Check the surah',
     extension_differs: (format: string) => `The file is ${format}, not what its extension says`,
     lossy_source: 'The source is already compressed',
-    no_length_header: 'No length header: players misjudge its length. Writing the tags adds one',
+    no_length_header: 'No length header',
     variable_bitrate: 'Variable bitrate: named by its average',
     already_named: 'Already named',
     copied_as_is: (kbps: number) => `Already ${kbps} kbps: copied as it is`,
     copy_exists: 'The copy is already there',
+  },
+
+  /** What a note means, said in full: shown when the note is pointed at. */
+  noteHints: {
+    no_length_header:
+      'Players misjudge the length of this file and seek late in it. Writing its tags adds the header, when the bitrate leaves room for one.',
   },
 
   outcomes: {
@@ -233,6 +239,10 @@ export const en = {
     intro: 'Look over the names before anything is changed. A file marked to fix is left as it is.',
     willRename: (count: number, folder: string) => `${count} files will be renamed in ${folder}.`,
     willTag: (count: number) => `Tags will be written into ${count} MP3 files.`,
+    noLengthHeader: (count: number) =>
+      count === 1
+        ? '1 file has no length header, so players misjudge its length and seek late in it. Writing its tags adds one, when the bitrate leaves room for it.'
+        : `${count} files have no length header, so players misjudge their length and seek late in them. Writing their tags adds one, when the bitrate leaves room for it.`,
     nothing: 'Every file already has its name.',
     apply: (count: number) => `Rename ${count} files`,
     applyWithTags: (count: number) => `Rename and tag ${count} files`,

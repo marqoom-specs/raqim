@@ -22,6 +22,11 @@ export interface AudioFacts {
    * reckons the length from the size, and seeks by it. Null for the other formats.
    */
   lengthHeader: boolean | null;
+  /**
+   * For an MP3 at a constant bitrate with no length header: whether its size and bitrate give its real length, which
+   * is how a player reckons it. They do not when the frames are not padded to the bitrate. Null for every other file.
+   */
+  sizeTellsLength: boolean | null;
   durationMs: number | null;
   sampleRateHz: number | null;
   channels: number | null;
@@ -59,6 +64,7 @@ const unknown = (format: AudioFormat, file: Blob): AudioFacts => ({
   bitrateKbps: null,
   constantBitrate: null,
   lengthHeader: null,
+  sizeTellsLength: null,
   durationMs: null,
   sampleRateHz: null,
   channels: null,
@@ -91,6 +97,7 @@ async function probeMp3(file: Blob): Promise<AudioFacts> {
       ...shape,
       constantBitrate: constant,
       lengthHeader: true,
+      sizeTellsLength: null,
       // The first frame holds the header, not sound.
       bitrateKbps: constant ? frame.bitrateKbps : kbps((info.bytes ?? end - soundStart) - frame.bytes, seconds(sound)),
       durationMs: Math.round(seconds(played) * 1000),
@@ -109,11 +116,22 @@ async function probeMp3(file: Blob): Promise<AudioFacts> {
     at += next.bytes;
   }
   if (bitrates.size <= 1 && info?.kind !== 'Xing' && info?.kind !== 'VBRI') {
-    // Frames are counted by the bytes they take, not by the bitrate: an editor that never adds the padding byte
-    // writes frames a little smaller than the bitrate asks, and more of them.
-    const frames = measured ? Math.round(((end - soundStart) * measured) / measuredBytes) : 0;
-    const sound = measured ? seconds(frames * frame.samples) : ((end - soundStart) * 8) / (frame.bitrateKbps * 1000);
-    return { ...shape, constantBitrate: true, lengthHeader: false, bitrateKbps: frame.bitrateKbps, durationMs: Math.round(sound * 1000) };
+    // An encoder that pads its frames keeps them within a byte of what the bitrate asks, however many there are: then
+    // the size and the bitrate give the length, exactly. An editor that never pads writes frames a little smaller than
+    // the bitrate asks, and more of them: those are counted by the bytes a frame takes.
+    const asked = ((frame.samples / 8) * frame.bitrateKbps * 1000) / frame.sampleRate;
+    const sizeTellsLength = measured === 0 || Math.abs(measuredBytes - measured * asked) <= 1;
+    const sound = sizeTellsLength
+      ? ((end - soundStart) * 8) / (frame.bitrateKbps * 1000)
+      : seconds(Math.floor(((end - soundStart) * measured) / measuredBytes) * frame.samples);
+    return {
+      ...shape,
+      constantBitrate: true,
+      lengthHeader: false,
+      sizeTellsLength,
+      bitrateKbps: frame.bitrateKbps,
+      durationMs: Math.round(sound * 1000),
+    };
   }
 
   // A variable bitrate with no count of its frames: every frame has to be visited.
@@ -141,6 +159,7 @@ async function probeMp3(file: Blob): Promise<AudioFacts> {
     ...shape,
     constantBitrate: false,
     lengthHeader: false,
+    sizeTellsLength: null,
     bitrateKbps: kbps(end - soundStart, sound),
     durationMs: Math.round(sound * 1000),
   };
@@ -234,6 +253,7 @@ async function probeM4a(file: Blob): Promise<AudioFacts> {
     bitrateKbps: kbps(soundBytes, duration(mediaHeader)),
     constantBitrate: null,
     lengthHeader: null,
+    sizeTellsLength: null,
     // The movie's length is what plays, after any edit list.
     durationMs: Math.round(duration(movieHeader) * 1000),
     sampleRateHz: readUint32be(moovBytes, mediaHeader.start + 4 + (moovBytes[mediaHeader.start] === 1 ? 16 : 8)) || null,
@@ -260,6 +280,7 @@ async function probeFlac(file: Blob): Promise<AudioFacts> {
     bitrateKbps: kbps(file.size - start, seconds),
     constantBitrate: null,
     lengthHeader: null,
+    sizeTellsLength: null,
     durationMs: seconds ? Math.round(seconds * 1000) : null,
     sampleRateHz: sampleRate || null,
     channels,
@@ -279,6 +300,7 @@ async function probeWav(file: Blob): Promise<AudioFacts> {
     bitrateKbps: kbps(layout.dataBytes, seconds),
     constantBitrate: null,
     lengthHeader: null,
+    sizeTellsLength: null,
     durationMs: Math.round(seconds * 1000),
     sampleRateHz: layout.sampleRate,
     channels: layout.channels,
@@ -320,6 +342,7 @@ async function probeOgg(file: Blob, format: 'opus' | 'ogg'): Promise<AudioFacts>
     bitrateKbps: kbps(file.size, seconds),
     constantBitrate: null,
     lengthHeader: null,
+    sizeTellsLength: null,
     durationMs: Math.round(seconds * 1000),
     sampleRateHz: rate,
     channels,

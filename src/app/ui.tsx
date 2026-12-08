@@ -124,7 +124,7 @@ export function Field({
 
 export type Level = 'ok' | 'warning' | 'error' | 'info' | 'plain';
 
-export function Tag({ level = 'plain', children, title }: { level?: Level; children: ReactNode; title?: string }) {
+export function Tag({ level = 'plain', children, title }: { level?: Level; children: ReactNode; title?: string | undefined }) {
   return (
     <span className="tag" data-level={level} title={title}>
       {level === 'ok' && <Check size={12} aria-hidden />}
