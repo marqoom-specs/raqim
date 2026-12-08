@@ -102,9 +102,12 @@ function countSurahs(items: readonly Item[]): Map<SurahNumber, number> {
   return counts;
 }
 
-/** An MP3 at a constant bitrate that does not say how many frames it holds: writing its tags gives it the header. */
+/**
+ * An MP3 that does not say how many frames it holds, and whose size does not tell either: a player gets its length
+ * wrong. Writing its tags gives it the header, when one fits in a frame.
+ */
 const lengthHeaderNote = (facts: AudioFacts): Note[] =>
-  facts.format === 'mp3' && facts.constantBitrate && facts.lengthHeader === false ? [{ kind: 'no_length_header' }] : [];
+  facts.format === 'mp3' && facts.lengthHeader === false && facts.sizeTellsLength === false ? [{ kind: 'no_length_header' }] : [];
 
 const finish = (item: Item, newName: string | null, notes: Note[]): Row => {
   const blocked = notes.some((note) => NOTE_LEVEL[note.kind] === 'error');

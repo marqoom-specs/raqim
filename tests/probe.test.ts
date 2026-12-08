@@ -23,6 +23,20 @@ function unpaddedMp3(frames: number): Bytes {
   return concat(Array.from({ length: frames }, () => frame));
 }
 
+/**
+ * The same frames padded as an encoder pads them, so they keep to 128 kbps on average: 417.96 bytes a frame, most of
+ * them 418 and some 417. With no header, the size and the bitrate give the length exactly.
+ */
+function paddedMp3(frames: number): Blob {
+  const exact = (144 * 128000) / 44100;
+  const short = unpaddedMp3(1);
+  const long = new Uint8Array(418);
+  long.set([0xff, 0xfb, 0x92, 0x00]);
+  return new Blob(
+    Array.from({ length: frames }, (_, index) => (Math.floor((index + 1) * exact) - Math.floor(index * exact) === 418 ? long : short)),
+  );
+}
+
 const made = (name: string, args: string[]) => {
   const path = writeOut(name, []);
   ffmpeg(['-i', wavPath, ...args, path]);
@@ -77,7 +91,25 @@ describe.skipIf(!hasFfmpeg)('measuring a file', () => {
   it('an MP3 whose frames all lack the padding byte: counted by the bytes a frame takes, not by its bitrate', async () => {
     const facts = await probeAudio(new Blob([unpaddedMp3(1000)]), 'x.mp3');
     // 1000 frames of 1152 samples: 26.122 s. By size and bitrate it would be 26.0625 s.
-    expect(facts).toMatchObject({ bitrateKbps: 128, constantBitrate: true, lengthHeader: false, durationMs: 26122 });
+    expect(facts).toMatchObject({
+      bitrateKbps: 128,
+      constantBitrate: true,
+      lengthHeader: false,
+      sizeTellsLength: false,
+      durationMs: 26122,
+    });
+  });
+
+  it('an MP3 with no header whose frames are padded as usual: by its size and bitrate, exact however long it is', async () => {
+    // 60000 frames of 1152 samples: 1567.347 s. Reckoned from the first 200 frames it would be 26 ms more.
+    const facts = await probeAudio(paddedMp3(60000), 'x.mp3');
+    expect(facts).toMatchObject({
+      bitrateKbps: 128,
+      constantBitrate: true,
+      lengthHeader: false,
+      sizeTellsLength: true,
+      durationMs: 1567347,
+    });
   });
 
   it('an MP3 at a variable bitrate: the average, as ffprobe gives it', async () => {
@@ -224,6 +256,16 @@ describe.skipIf(!hasFfmpeg)('writing tags on an MP3 that exists', () => {
     const source = new Blob([unpaddedMp3(1000)]);
     const tagged = await retagMp3(source, tags);
     const taggedPath = writeOut('retagged-unpadded.mp3', [new Uint8Array(await tagged.arrayBuffer())]);
+    expect(await probeAudio(tagged, 'x.mp3')).toMatchObject({ lengthHeader: true, durationMs: 26122 });
+    expect(Number(probe(taggedPath).format.duration)).toBeCloseTo(26.122, 3);
+  });
+
+  it('does not count a last frame the end of the file cuts short, before the header or in it', async () => {
+    const whole = unpaddedMp3(1000);
+    const source = new Blob([whole, whole.subarray(0, 300)]);
+    expect(await probeAudio(source, 'x.mp3')).toMatchObject({ lengthHeader: false, durationMs: 26122 });
+    const tagged = await retagMp3(source, tags);
+    const taggedPath = writeOut('retagged-cut.mp3', [new Uint8Array(await tagged.arrayBuffer())]);
     expect(await probeAudio(tagged, 'x.mp3')).toMatchObject({ lengthHeader: true, durationMs: 26122 });
     expect(Number(probe(taggedPath).format.duration)).toBeCloseTo(26.122, 3);
   });

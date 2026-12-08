@@ -21,6 +21,7 @@ const mp3 = (kbps: number | null, constant = true): AudioFacts => ({
   bitrateKbps: kbps,
   constantBitrate: constant,
   lengthHeader: true,
+  sizeTellsLength: null,
   durationMs: 1000,
   sampleRateHz: 44100,
   channels: 2,
@@ -57,6 +58,38 @@ describe('naming files that are ready', () => {
       'QR_SC1447_ibrahim-dosari_As-Hf_mdd_187kbps_FX_003.m4a',
     ]);
     expect(rows.every((row) => !row.blocked)).toBe(true);
+  });
+
+  it('points out an MP3 with no length header whose size does not give its length, and no other file', () => {
+    // As Sound Forge writes it: no header, and frames that are not padded to the bitrate.
+    const unpadded = { ...mp3(128), lengthHeader: false, sizeTellsLength: false };
+    // No header either, but padded as usual: a player reckons its length right.
+    const padded = { ...mp3(128), lengthHeader: false, sizeTellsLength: true };
+    const rows = planNames(
+      [
+        item('1.mp3', 1, unpadded),
+        item('2.mp3', 2, padded),
+        item('3.mp3', 3, mp3(128)),
+        item('4.mp3', 4, { ...mp3(187, false), lengthHeader: false }),
+        item('5.wav', 5, wav),
+      ],
+      recitation,
+      'short',
+    );
+    expect(kinds(rows)).toEqual([['no_length_header'], [], [], ['variable_bitrate'], []]);
+    expect(rows.every((row) => !row.blocked)).toBe(true);
+    expect(summarize(rows).warnings).toBe(1);
+
+    const target = { format: 'mp3', kbps: 128, mp3Quality: 0 } as const;
+    // A copy that is encoded anew gets its header from the encoder: only the one copied as it is has the note.
+    const copies = planCopies(
+      [item('1.mp3', 1, unpadded), item('2.mp3', 2, padded), item('3.mp3', 3, { ...unpadded, bitrateKbps: 320 })],
+      recitation,
+      'short',
+      target,
+      null,
+    );
+    expect(kinds(copies)).toEqual([['copied_as_is', 'no_length_header'], ['copied_as_is'], []]);
   });
 
   it('leaves alone a file whose surah is unknown or repeated, or whose bitrate could not be measured', () => {

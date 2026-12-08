@@ -150,11 +150,15 @@ export const ar: Messages = {
     surah_guessed: 'تحقّق من السورة',
     extension_differs: (format) => `الملف ${format}، بخلاف امتداده`,
     lossy_source: 'المصدر مضغوط أصلًا',
-    no_length_header: 'بلا ترويسة طول: تخطئ المشغّلات في مدته. كتابة الوسوم تضيفها',
+    no_length_header: 'بلا ترويسة طول',
     variable_bitrate: 'معدل بت متغيّر: سُمّي بمتوسطه',
     already_named: 'مسمًّى من قبل',
     copied_as_is: (kbps) => `معدله ${kbps} kbps أصلًا: يُنسخ كما هو`,
     copy_exists: 'النسخة موجودة',
+  },
+
+  noteHints: {
+    no_length_header: 'تخطئ المشغّلات في مدة هذا الملف وفي موضع الانتقال فيه. كتابة وسومه تضيف الترويسة، إن اتّسع لها معدل البت.',
   },
 
   outcomes: {
@@ -251,6 +255,8 @@ export const ar: Messages = {
     intro: 'راجع الأسماء قبل أن يتغيّر شيء. والملف الذي يحتاج تصحيحًا يُترك كما هو.',
     willRename: (value, folder) => `سيتغيّر اسم ${filesObject(value)} في ${folder}.`,
     willTag: (value) => `وستُكتب الوسوم في ${filesObject(value)} بصيغة MP3.`,
+    noLengthHeader: (value) =>
+      `${files(value)} بلا ترويسة طول، فتخطئ المشغّلات في المدة وفي موضع الانتقال. كتابة الوسوم تضيف الترويسة، إن اتّسع لها معدل البت.`,
     nothing: 'لكل ملف اسمه من قبل.',
     apply: (value) => `غيّر أسماء ${filesObject(value)}`,
     applyWithTags: (value) => `غيّر الأسماء واكتب الوسوم (${d(value)})`,

@@ -67,6 +67,22 @@ const originals = [
 const oldForm = [1, 2, 3].map((number) =>
   make(`QR_SC1447_Ibrahim-Addosari_As-Hf_mdd_BR128_FX_00${number}.mp3`, 2, 300 + number * 20, '-c:a', 'libmp3lame', '-b:a', '128k'),
 );
+// Frames of silence with no padding byte and no length header, as Sound Forge writes them: at 128 kbps and 44.1 kHz,
+// 417 bytes each where the bitrate asks 417.96, so the size says less sound than there is.
+const silentFrames = (count, bytes, header) => {
+  const out = Buffer.alloc(bytes * count);
+  for (let frame = 0; frame < count; frame++) out.set(header, frame * bytes);
+  return out;
+};
+const UNPADDED_FRAMES = 3000;
+const unpadded = silentFrames(UNPADDED_FRAMES, 417, [0xff, 0xfb, 0x90, 0x00]);
+const headerless = [
+  // No header, but padded as an encoder pads: a player reckons its length right, and it is not pointed out.
+  make('001.mp3', 4, 300, '-c:a', 'libmp3lame', '-b:a', '128k', '-write_xing', '0'),
+  { name: '067.mp3', bytes: unpadded },
+  // Unpadded at 32 kbps, mono: a frame of 104 bytes has no room for the header.
+  { name: '112.mp3', bytes: silentFrames(1000, 104, [0xff, 0xfb, 0x10, 0xc0]) },
+];
 const cover = join(work, 'cover.png');
 ffmpeg('-f', 'lavfi', '-i', 'color=c=0x8c6a2c:s=1200x900', '-frames:v', '1', cover);
 
@@ -377,6 +393,58 @@ console.log('\nFiles named in the older form');
     [...(await read(page)).keys()],
     [1, 2, 3].map((number) => `QR_SC1447_ibrahim-dosari_As-Hf_mdd_128kbps_FX_00${number}.mp3`),
   );
+  await context.close();
+}
+
+// --- 2b. files with no length header ----------------------------------------
+
+console.log('\nFiles with no length header');
+{
+  const { page, context } = await open({ folder: headerless, route: 'name' });
+  const statuses = () =>
+    page.$$eval('tbody tr .cell-status', (cells) => cells.map((cell) => [...cell.querySelectorAll('.tag')].map((tag) => tag.textContent)));
+  const trueSeconds = (UNPADDED_FRAMES * 1152) / 44100;
+  await button(page, 'Choose a folder');
+  await page.waitForSelector('table.table tbody tr, input[role="combobox"]');
+  if (!(await page.$('input[role="combobox"]'))) await button(page, 'Next: Recitation');
+  await describeRecitation(page);
+  await button(page, 'Next: Tags');
+  await button(page, 'Next: Review');
+  await page.waitForSelector('table.table tbody tr');
+  same('points out the two files whose length a player gets wrong, and not the padded one', await statuses(), [
+    ['Ready'],
+    ['No length header'],
+    ['No length header'],
+  ]);
+  check('says what writing the tags does for them', (await text(page)).includes('2 files have no length header'));
+  await shot(page, 'headerless-1-review');
+
+  await button(page, 'Rename and tag 3 files');
+  await page.waitForSelector('.notice[data-tone="gold"] ::-p-text(3 files are done.)');
+  const files = await read(page);
+  const named = (ending) => files.get([...files.keys()].find((name) => name.endsWith(ending)));
+  const tagged = named('_067.mp3');
+  same(
+    'gives the unpadded file its true length',
+    Number(probe(onDisk('067-after.mp3', tagged)).format.duration).toFixed(3),
+    trueSeconds.toFixed(3),
+  );
+  const tagSize = (bytes) =>
+    bytes.subarray(0, 3).toString('latin1') === 'ID3' ? 10 + ((bytes[6] << 21) | (bytes[7] << 14) | (bytes[8] << 7) | bytes[9]) : 0;
+  same('adds one frame to it and changes none', sha(tagged.subarray(tagSize(tagged) + 417)), sha(unpadded));
+  const small = named('_112.mp3');
+  same('leaves the sound of the file with no room for a header as it was', sha(small.subarray(tagSize(small))), sha(headerless[2].bytes));
+
+  // The list is read again after the work: it says what each file holds now.
+  await button(page, 'Back');
+  await button(page, 'Next: Review');
+  await page.waitForSelector('table.table tbody tr');
+  same('no longer points out the file that was given a header, and still the one that was not', await statuses(), [
+    ['Already named'],
+    ['Already named'],
+    ['No length header', 'Already named'],
+  ]);
+  await shot(page, 'headerless-2-after');
   await context.close();
 }
 

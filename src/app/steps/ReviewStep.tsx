@@ -96,6 +96,7 @@ export function ReviewStep({ work }: { work: Work }) {
   const toTag = tags ? todo.filter((row) => row.item.facts.format === 'mp3') : [];
   // A file that already has its name still needs its tags.
   const touched = new Set([...toRename, ...toTag].map((row) => row.item.id)).size;
+  const headerless = todo.filter((row) => row.notes.some((note) => note.kind === 'no_length_header')).length;
   const finished = !work.running && work.results.size > 0;
   const failed = [...work.results.values()].filter((result) => result.outcome.kind === 'failed').length;
 
@@ -166,6 +167,7 @@ export function ReviewStep({ work }: { work: Work }) {
               {summary.blocked > 0 && t.review.left(summary.blocked)}
             </p>
           )}
+          {!finished && headerless > 0 && <p className="prose-line">{t.review.noLengthHeader(headerless)}</p>}
 
           {folder && !finished && touched > 0 && (
             <div className="actions">

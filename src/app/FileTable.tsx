@@ -217,7 +217,11 @@ export function FileTable({
                         </>
                       ) : shown.length ? (
                         shown.map((note) => (
-                          <Tag key={note.kind} level={NOTE_LEVEL[note.kind]}>
+                          <Tag
+                            key={note.kind}
+                            level={NOTE_LEVEL[note.kind]}
+                            title={note.kind === 'no_length_header' ? t.noteHints.no_length_header : undefined}
+                          >
                             {noteText(note, t)}
                           </Tag>
                         ))
